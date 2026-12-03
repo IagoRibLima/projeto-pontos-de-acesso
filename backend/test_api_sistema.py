@@ -44,7 +44,7 @@ class ApiTest(unittest.TestCase):
     def test_configuracao_e_cenario_fixo(self):
         config = self.client.get('/api/configuracao').json()
         self.assertEqual(config['tamanho'], funcoes.TAMANHO)
-        self.assertEqual(config['metodos'], ['encosta', 'tempera'])
+        self.assertEqual(config['metodos'], ['encosta', 'tempera', 'genetico'])
         solucao = self.cenario(modo='fixa')
         self.assertEqual(solucao['posicoes'], [[1, 1], [1, 6], [6, 1], [6, 6], [3, 4]])
         self.conferir_solucao(solucao)
@@ -64,7 +64,7 @@ class ApiTest(unittest.TestCase):
 
     def test_metodos_preservam_cenario_e_melhoram_ou_mantem_pontuacao(self):
         inicial = self.cenario(modo='fixa')
-        for metodo in ('encosta', 'tempera'):
+        for metodo in ('encosta', 'tempera', 'genetico'):
             with self.subTest(metodo=metodo):
                 pedido = {'metodo': metodo, 'posicoes_iniciais': inicial['posicoes'], 'semente': 42}
                 resposta = self.client.post('/api/busca-local', json=pedido)
@@ -99,6 +99,59 @@ class ApiTest(unittest.TestCase):
                 resposta = self.client.post('/api/busca-local', json={
                     'metodo': 'tempera', 'posicoes_iniciais': posicoes,
                     'parametros_tempera': parametros})
+                self.assertEqual(resposta.status_code, 422)
+
+    def test_genetico_com_parametros_personalizados(self):
+        inicial = self.cenario(modo='fixa')
+        parametros = {
+            'tamanho_populacao': 12,
+            'quantidade_geracoes': 5,
+            'taxa_cruzamento': 0.7,
+            'taxa_mutacao': 0.2,
+            'taxa_elitismo': 0.15,
+        }
+        pedido = {
+            'metodo': 'genetico',
+            'posicoes_iniciais': inicial['posicoes'],
+            'semente': 42,
+            'parametros_genetico': parametros,
+        }
+        resposta = self.client.post('/api/busca-local', json=pedido)
+        self.assertEqual(resposta.status_code, 200, resposta.text)
+        dados = resposta.json()
+        self.assertEqual(dados['parametros_genetico'], parametros)
+        self.assertIsNone(dados['parametros_tempera'])
+        self.conferir_solucao(dados['resultado'])
+        self.assertGreaterEqual(dados['melhoria'], 0)
+        repetida = self.client.post('/api/busca-local', json=pedido).json()
+        self.assertEqual(dados['resultado'], repetida['resultado'])
+
+    def test_rejeita_genetico_invalido_ou_excessivo(self):
+        posicoes = self.cenario()['posicoes']
+        for parametros in (
+            {'tamanho_populacao': 3},
+            {'tamanho_populacao': 201},
+            {'quantidade_geracoes': 0},
+            {'taxa_cruzamento': 1.5},
+            {'taxa_mutacao': -0.1},
+            {'taxa_elitismo': 0},
+            {'taxa_elitismo': 1},
+            {'tamanho_populacao': 200, 'quantidade_geracoes': 100},
+        ):
+            with self.subTest(parametros=parametros):
+                resposta = self.client.post('/api/busca-local', json={
+                    'metodo': 'genetico',
+                    'posicoes_iniciais': posicoes,
+                    'parametros_genetico': parametros,
+                })
+                self.assertEqual(resposta.status_code, 422)
+
+        for pedido in (
+            {'metodo': 'encosta', 'posicoes_iniciais': posicoes, 'parametros_genetico': {}},
+            {'metodo': 'genetico', 'posicoes_iniciais': posicoes, 'parametros_tempera': {}},
+        ):
+            with self.subTest(pedido=pedido):
+                resposta = self.client.post('/api/busca-local', json=pedido)
                 self.assertEqual(resposta.status_code, 422)
 
     def test_rejeita_metodos_e_configuracoes_nao_suportados(self):
