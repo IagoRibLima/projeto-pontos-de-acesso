@@ -55,8 +55,8 @@ export function OverviewPage({ onNavigate }: OverviewPageProps) {
             <span>02</span>
             <h3>Explore soluções</h3>
             <p>
-              Execute subida de encosta ou têmpera simulada a partir do cenário
-              carregado.
+              Execute subida de encosta, têmpera simulada ou algoritmo genético
+              a partir do cenário carregado.
             </p>
           </article>
           <article>

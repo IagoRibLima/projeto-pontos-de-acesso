@@ -4,6 +4,7 @@ import { CoverageGrid } from "./CoverageGrid";
 const methodNames = {
   encosta: "Subida de encosta",
   tempera: "Têmpera simulada",
+  genetico: "Algoritmo genético",
 };
 
 interface SearchResultProps {
@@ -69,6 +70,17 @@ export function SearchResult({ result, isLoading }: SearchResultProps) {
           {result.parametros_tempera.taxa_resfriamento} · Iterações por
           temperatura: {result.parametros_tempera.iteracoes_por_temperatura} ·
           Semente: {result.semente ?? "não definida"}
+        </p>
+      )}
+
+      {result.parametros_genetico && (
+        <p className="helper">
+          População: {result.parametros_genetico.tamanho_populacao} · Gerações:{" "}
+          {result.parametros_genetico.quantidade_geracoes} · Cruzamento:{" "}
+          {result.parametros_genetico.taxa_cruzamento} · Mutação:{" "}
+          {result.parametros_genetico.taxa_mutacao} · Elitismo:{" "}
+          {result.parametros_genetico.taxa_elitismo} · Semente:{" "}
+          {result.semente ?? "não definida"}
         </p>
       )}
 
