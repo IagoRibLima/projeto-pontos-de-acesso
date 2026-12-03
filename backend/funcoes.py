@@ -444,19 +444,308 @@ def teste_aleatorio(roteador_obj, semente=42):
     return posicoes, matriz, valor
 
 
+# ============================================================
+# SEGUNDA VARIAÇÃO: SUBIDA DE ENCOSTA COM PRIMEIRA MELHORIA
+# ============================================================
+# Diferentemente de subida_encosta(), que avalia todos os vizinhos
+# e escolhe o melhor, esta versão percorre os vizinhos em ordem
+# aleatória e aceita o primeiro que melhorar a solução atual.
+def subida_encosta1(roteador_obj, posicoes_iniciais=None):
+    # Usa a solução informada ou gera uma solução inicial.
+    posicoes = posicoes_iniciais.copy() if posicoes_iniciais is not None else gerar_posicoes_iniciais()
+    # Calcula a matriz e a avaliação iniciais.
+    matriz_atual = criar_matriz_cobertura(posicoes, roteador_obj)
+    valor_atual = avaliar(matriz_atual)
+    iteracao = 0
+
+    print("\n=== SUBIDA DE ENCOSTA 1 (PRIMEIRA MELHORIA) ===")
+    print("Avaliação inicial:", valor_atual)
+
+    while True:
+        # Gera todos os vizinhos válidos da solução atual.
+        lista = sucessores(posicoes, None, matriz_atual, roteador_obj)
+        # Embaralha a ordem para não favorecer sempre o mesmo roteador/célula.
+        rd.shuffle(lista)
+        encontrou_melhoria = False
+
+        # Aceita o primeiro vizinho que melhorar a avaliação.
+        for novas_posicoes, nova_matriz, novo_valor in lista:
+            if novo_valor > valor_atual:
+                posicoes = novas_posicoes
+                matriz_atual = nova_matriz
+                valor_atual = novo_valor
+                iteracao += 1
+                encontrou_melhoria = True
+                print(f"Iteração {iteracao}: avaliação={valor_atual}; posições={posicoes}")
+                break
+
+        # Encerra quando nenhum vizinho melhora a solução.
+        if not encontrou_melhoria:
+            break
+
+    return posicoes, matriz_atual, valor_atual
+
+
+# ============================================================
+# ALGORITMO GENÉTICO
+# ============================================================
+TAMANHO_POPULACAO = 20
+QUANTIDADE_GERACOES = 8
+TAXA_CRUZAMENTO = 0.8
+TAXA_MUTACAO = 0.1
+TAXA_ELITISMO = 0.10
+
+
+def gerar_populacao(tamanho=TAMANHO_POPULACAO):
+    # Gera indivíduos válidos até completar a população.
+    return [gerar_posicoes_iniciais() for _ in range(tamanho)]
+
+
+def avaliar_individuo(individuo, roteador_obj):
+    # Calcula a pontuação de um indivíduo.
+    matriz = criar_matriz_cobertura(individuo, roteador_obj)
+    return avaliar(matriz)
+
+
+def avaliar_populacao(populacao, roteador_obj):
+    # Associa cada indivíduo à sua avaliação.
+    return [(individuo, avaliar_individuo(individuo, roteador_obj)) for individuo in populacao]
+
+
+def selecionar_pais(populacao_avaliada):
+    # Torneio: sorteia quatro indivíduos e escolhe os dois melhores.
+    candidatos = rd.sample(populacao_avaliada, min(4, len(populacao_avaliada)))
+    candidatos.sort(key=lambda item: item[1], reverse=True)
+    return co.deepcopy(candidatos[0][0]), co.deepcopy(candidatos[1][0])
+
+
+def cruzamento(pai_a, pai_b):
+    # Cria cópias dos pais para formar os descendentes.
+    filho_a = co.deepcopy(pai_a)
+    filho_b = co.deepcopy(pai_b)
+
+    # Tenta trocar posições de roteadores que estejam no mesmo quadrante.
+    for quadrante in ("Q1", "Q2", "Q3", "Q4"):
+        indices_a = [i for i, (x, y) in enumerate(filho_a)
+                     if identificar_quadrante(x, y) == quadrante]
+        indices_b = [i for i, (x, y) in enumerate(filho_b)
+                     if identificar_quadrante(x, y) == quadrante]
+
+        if not indices_a or not indices_b:
+            continue
+
+        indice_a = rd.choice(indices_a)
+        indice_b = rd.choice(indices_b)
+        pos_a = filho_a[indice_a]
+        pos_b = filho_b[indice_b]
+
+        # Só realiza a troca se ela não criar posições duplicadas.
+        if pos_a == pos_b:
+            continue
+        if pos_b in filho_a or pos_a in filho_b:
+            continue
+
+        filho_a[indice_a] = pos_b
+        filho_b[indice_b] = pos_a
+
+    # A operação mantém a validade dos quadrantes e posições distintas.
+    return filho_a, filho_b
+
+
+def mutar_individuo(individuo):
+    # Cria uma cópia para não alterar o indivíduo original.
+    mutado = co.deepcopy(individuo)
+    # Escolhe um roteador aleatoriamente.
+    indice = rd.randrange(len(mutado))
+    x, y = mutado[indice]
+    quadrante = identificar_quadrante(x, y)
+
+    # Lista células livres que pertencem ao mesmo quadrante.
+    vagas = []
+    for nx in range(TAMANHO):
+        for ny in range(TAMANHO):
+            destino = (nx, ny)
+            if destino not in mutado and identificar_quadrante(nx, ny) == quadrante:
+                vagas.append(destino)
+
+    # Move o roteador para uma célula livre do mesmo quadrante.
+    if vagas:
+        mutado[indice] = rd.choice(vagas)
+
+    return mutado
+
+
+def algoritmo_genetico(
+    roteador_obj,
+    populacao_inicial=None,
+    tamanho_populacao=TAMANHO_POPULACAO,
+    quantidade_geracoes=QUANTIDADE_GERACOES,
+    taxa_cruzamento=TAXA_CRUZAMENTO,
+    taxa_mutacao=TAXA_MUTACAO,
+    taxa_elitismo=TAXA_ELITISMO,
+):
+    # Usa a população fornecida ou cria uma nova população aleatória.
+    if populacao_inicial is not None:
+        populacao = [co.deepcopy(ind) for ind in populacao_inicial[:tamanho_populacao]]
+        while len(populacao) < tamanho_populacao:
+            populacao.append(gerar_posicoes_iniciais())
+    else:
+        populacao = gerar_populacao(tamanho_populacao)
+
+    # Registra a melhor solução global encontrada.
+    avaliacao = avaliar_populacao(populacao, roteador_obj)
+    melhor_global, melhor_valor_global = max(avaliacao, key=lambda item: item[1])
+    melhor_global = co.deepcopy(melhor_global)
+
+    quantidade_elite = max(1, min(tamanho_populacao - 1, int(tamanho_populacao * taxa_elitismo)))
+    quantidade_descendentes = tamanho_populacao - quantidade_elite
+
+    print("\n=== ALGORITMO GENÉTICO ===")
+    print(f"População: {tamanho_populacao}; gerações: {quantidade_geracoes}")
+
+    for geracao in range(1, quantidade_geracoes + 1):
+        # Avalia e ordena a população atual da maior para a menor pontuação.
+        avaliacao = avaliar_populacao(populacao, roteador_obj)
+        avaliacao.sort(key=lambda item: item[1], reverse=True)
+
+        # Atualiza a melhor solução global.
+        if avaliacao[0][1] > melhor_valor_global:
+            melhor_global = co.deepcopy(avaliacao[0][0])
+            melhor_valor_global = avaliacao[0][1]
+
+        # Preserva os melhores indivíduos (elitismo).
+        nova_populacao = [co.deepcopy(ind) for ind, _ in avaliacao[:quantidade_elite]]
+        descendentes = []
+
+        # Gera descendentes até completar as vagas da nova população.
+        while len(descendentes) < quantidade_descendentes:
+            pai_a, pai_b = selecionar_pais(avaliacao)
+
+            # Aplica cruzamento conforme a probabilidade definida.
+            if rd.random() < taxa_cruzamento:
+                filho_a, filho_b = cruzamento(pai_a, pai_b)
+            else:
+                filho_a, filho_b = co.deepcopy(pai_a), co.deepcopy(pai_b)
+
+            # Aplica mutação individualmente em cada descendente.
+            if rd.random() < taxa_mutacao:
+                filho_a = mutar_individuo(filho_a)
+            if rd.random() < taxa_mutacao:
+                filho_b = mutar_individuo(filho_b)
+
+            descendentes.append(filho_a)
+            if len(descendentes) < quantidade_descendentes:
+                descendentes.append(filho_b)
+
+        # Seleciona os melhores descendentes para preencher a população.
+        avaliacao_descendentes = avaliar_populacao(descendentes, roteador_obj)
+        avaliacao_descendentes.sort(key=lambda item: item[1], reverse=True)
+        nova_populacao.extend(
+            co.deepcopy(ind) for ind, _ in avaliacao_descendentes[:quantidade_descendentes]
+        )
+        populacao = nova_populacao
+
+        # Mostra o melhor valor da geração recém-formada.
+        avaliacao_nova = avaliar_populacao(populacao, roteador_obj)
+        melhor_geracao = max(avaliacao_nova, key=lambda item: item[1])
+        media = sum(valor for _, valor in avaliacao_nova) / len(avaliacao_nova)
+
+        if melhor_geracao[1] > melhor_valor_global:
+            melhor_global = co.deepcopy(melhor_geracao[0])
+            melhor_valor_global = melhor_geracao[1]
+
+        print(f"Geração {geracao}: melhor={melhor_geracao[1]}; média={media:.2f}")
+
+    # Garante que a última população também seja considerada no resultado.
+    avaliacao_final = avaliar_populacao(populacao, roteador_obj)
+    melhor_final = max(avaliacao_final, key=lambda item: item[1])
+    if melhor_final[1] > melhor_valor_global:
+        melhor_global = co.deepcopy(melhor_final[0])
+        melhor_valor_global = melhor_final[1]
+
+    matriz_melhor = criar_matriz_cobertura(melhor_global, roteador_obj)
+    return melhor_global, matriz_melhor, melhor_valor_global
+
+
+# ============================================================
+# COMPARAÇÃO DOS QUATRO MÉTODOS
+# ============================================================
+def comparar_algoritmos(roteador_obj):
+    # Todos os métodos de busca local partem exatamente da mesma solução.
+    solucao_inicial = gerar_posicoes_iniciais()
+    matriz_inicial = criar_matriz_cobertura(solucao_inicial, roteador_obj)
+    valor_inicial = avaliar(matriz_inicial)
+
+    print("\n====================================================")
+    print("COMPARAÇÃO DOS MÉTODOS DE BUSCA")
+    print("====================================================")
+    print("Solução inicial:", solucao_inicial)
+    print("Avaliação inicial:", valor_inicial)
+
+    # Executa subida de encosta (melhor vizinho).
+    resultado_subida = subida_encosta(roteador_obj, solucao_inicial.copy())
+
+    # Executa subida de encosta 1 (primeiro vizinho que melhora).
+    resultado_subida1 = subida_encosta1(roteador_obj, solucao_inicial.copy())
+
+    # Executa têmpera simulada a partir da mesma solução inicial.
+    resultado_tempera = tempera_simulada(
+        roteador_obj,
+        posicoes_iniciais=solucao_inicial.copy()
+    )
+
+    # A população genética inclui a solução inicial e mais 19 indivíduos aleatórios.
+    populacao_inicial = [solucao_inicial.copy()]
+    for _ in range(TAMANHO_POPULACAO - 1):
+        populacao_inicial.append(gerar_posicoes_iniciais())
+
+    resultado_genetico = algoritmo_genetico(roteador_obj, populacao_inicial)
+
+    resultados = [
+        ("Subida de encosta", resultado_subida[2]),
+        ("Subida de encosta 1", resultado_subida1[2]),
+        ("Têmpera simulada", resultado_tempera[2]),
+        ("Algoritmo genético", resultado_genetico[2])
+    ]
+
+    print("\n---------------- RESULTADOS ----------------")
+    for nome, valor_final in resultados:
+        melhora = valor_final - valor_inicial
+        if valor_inicial != 0:
+            percentual = (melhora / abs(valor_inicial)) * 100
+            texto_percentual = f"{percentual:.2f}%"
+        else:
+            texto_percentual = "não calculável (avaliação inicial igual a zero)"
+
+        print(f"\n{nome}:")
+        print(f"  Avaliação final: {valor_final}")
+        print(f"  Melhora absoluta: {melhora:+d}")
+        print(f"  Melhora percentual: {texto_percentual}")
+
+    melhor_metodo = max(resultados, key=lambda item: item[1])
+    print("\n-------------- MELHOR RESULTADO --------------")
+    print(f"Método: {melhor_metodo[0]}")
+    print(f"Avaliação: {melhor_metodo[1]}")
+
+    # Exibe os detalhes da melhor solução encontrada entre os métodos.
+    resultados_com_solucao = [
+        ("Subida de encosta", resultado_subida),
+        ("Subida de encosta 1", resultado_subida1),
+        ("Têmpera simulada", resultado_tempera),
+        ("Algoritmo genético", resultado_genetico)
+    ]
+    melhor_detalhado = max(resultados_com_solucao, key=lambda item: item[1][2])
+    print(f"\nDetalhes da solução de {melhor_detalhado[0]}:")
+    imprimir_resultado(*melhor_detalhado[1])
+
+    return resultados
+
+
 # Executa a rotina principal somente quando este arquivo é iniciado diretamente.
 if __name__ == "__main__":
-    # Cria o objeto roteador usando o alcance configurado.
+    # Define uma semente para facilitar a reprodução dos resultados.
+    rd.seed(42)
+    # Cria o roteador com o alcance configurado.
     r = roteador(ALCANCE)
-    # Executa o teste de mesa com posições fixas.
-    posicoes_fixas, matriz_fixa, valor_fixo = teste_fixo(r)
-    # Executa o teste aleatório reproduzível com semente 42.
-    posicoes_aleatorias, matriz_aleatoria, valor_aleatorio = teste_aleatorio(r, semente=42)
-    # Imprime o título da comparação final.
-    print("\n========== COMPARAÇÃO DOS TESTES ==========")
-    # Mostra a pontuação do cenário fixo.
-    print(f"Pontuação fixa: {valor_fixo}")
-    # Mostra a pontuação do cenário aleatório.
-    print(f"Pontuação aleatória: {valor_aleatorio}")
-    # Mostra a diferença entre as pontuações.
-    print(f"Diferença (fixo - aleatório): {valor_fixo - valor_aleatorio}")
+    # Compara os quatro métodos usando uma solução inicial comum.
+    comparar_algoritmos(r)
