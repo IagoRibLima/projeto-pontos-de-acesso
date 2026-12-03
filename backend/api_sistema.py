@@ -45,14 +45,31 @@ class ParametrosTempera(Entrada):
         return self
 
 
+class ParametrosGenetico(Entrada):
+    tamanho_populacao: int = Field(default=funcoes.TAMANHO_POPULACAO, strict=True, ge=4, le=200)
+    quantidade_geracoes: int = Field(default=funcoes.QUANTIDADE_GERACOES, strict=True, ge=1, le=200)
+    taxa_cruzamento: float = Field(default=funcoes.TAXA_CRUZAMENTO, ge=0, le=1)
+    taxa_mutacao: float = Field(default=funcoes.TAXA_MUTACAO, ge=0, le=1)
+    taxa_elitismo: float = Field(default=funcoes.TAXA_ELITISMO, gt=0, lt=1)
+
+    @model_validator(mode="after")
+    def validar_custo(self):
+        if int(self.tamanho_populacao * self.taxa_elitismo) >= self.tamanho_populacao:
+            raise ValueError("A taxa de elitismo deve preservar vaga para descendentes.")
+        if self.tamanho_populacao * self.quantidade_geracoes > 10000:
+            raise ValueError("A configuração excede o limite de 10.000 avaliações por execução.")
+        return self
+
+
 class BuscaCriar(Entrada):
-    metodo: Literal["encosta", "tempera"]
+    metodo: Literal["encosta", "tempera", "genetico"]
     posicoes_iniciais: list[Posicao] = Field(
         min_length=funcoes.QUANTIDADE_ROTEADORES,
         max_length=funcoes.QUANTIDADE_ROTEADORES,
     )
     semente: Annotated[int, Field(strict=True, ge=0, le=2**32 - 1)] | None = None
     parametros_tempera: ParametrosTempera | None = None
+    parametros_genetico: ParametrosGenetico | None = None
 
     @model_validator(mode="after")
     def validar_cenario(self):
@@ -60,8 +77,10 @@ class BuscaCriar(Entrada):
             raise ValueError("Os roteadores devem ocupar células distintas.")
         if not funcoes.quadrantes_validos(self.posicoes_iniciais):
             raise ValueError("Cada quadrante deve conter ao menos um roteador.")
-        if self.metodo == "encosta" and self.parametros_tempera is not None:
+        if self.metodo != "tempera" and self.parametros_tempera is not None:
             raise ValueError("Parâmetros de têmpera só se aplicam ao método têmpera.")
+        if self.metodo != "genetico" and self.parametros_genetico is not None:
+            raise ValueError("Parâmetros genéticos só se aplicam ao método genético.")
         return self
 
 
@@ -88,9 +107,10 @@ class CenarioResposta(BaseModel):
 
 
 class BuscaResposta(BaseModel):
-    metodo: Literal["encosta", "tempera"]
+    metodo: Literal["encosta", "tempera", "genetico"]
     semente: int | None
     parametros_tempera: ParametrosTempera | None
+    parametros_genetico: ParametrosGenetico | None
     inicial: Solucao
     resultado: Solucao
     melhoria: int
@@ -135,7 +155,7 @@ def configuracao():
         "alcance": funcoes.ALCANCE,
         "pontos_prioritarios": funcoes.PONTOS_PRIORITARIOS,
         "peso_prioritario": funcoes.PESO_PRIORITARIO,
-        "metodos": ["encosta", "tempera"],
+        "metodos": ["encosta", "tempera", "genetico"],
     }
 
 
@@ -160,18 +180,27 @@ def executar_busca(entrada: BuscaCriar):
         roteador = funcoes.roteador(funcoes.ALCANCE)
         matriz = funcoes.criar_matriz_cobertura(entrada.posicoes_iniciais, roteador)
         inicial = descrever_solucao(entrada.posicoes_iniciais, matriz, funcoes.avaliar(matriz))
-        parametros = None
+        parametros_tempera = None
+        parametros_genetico = None
         if entrada.metodo == "encosta":
             dados = funcoes.subida_encosta(roteador, entrada.posicoes_iniciais)
-        else:
-            parametros = entrada.parametros_tempera or ParametrosTempera()
+        elif entrada.metodo == "tempera":
+            parametros_tempera = entrada.parametros_tempera or ParametrosTempera()
             dados = funcoes.tempera_simulada(
                 roteador, posicoes_iniciais=entrada.posicoes_iniciais,
-                **parametros.model_dump(),
+                **parametros_tempera.model_dump(),
+            )
+        else:
+            parametros_genetico = entrada.parametros_genetico or ParametrosGenetico()
+            dados = funcoes.algoritmo_genetico(
+                roteador, populacao_inicial=[entrada.posicoes_iniciais.copy()],
+                **parametros_genetico.model_dump(),
             )
         resultado = descrever_solucao(*dados)
         return BuscaResposta(
-            metodo=entrada.metodo, semente=entrada.semente, parametros_tempera=parametros,
+            metodo=entrada.metodo, semente=entrada.semente,
+            parametros_tempera=parametros_tempera,
+            parametros_genetico=parametros_genetico,
             inicial=inicial, resultado=resultado,
             melhoria=resultado.pontuacao - inicial.pontuacao,
             tempo_segundos=round(perf_counter() - inicio, 6),
