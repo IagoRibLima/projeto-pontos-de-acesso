@@ -5,6 +5,7 @@ import type {
   Cenario,
   Configuracao,
   Metodo,
+  ParametrosGenetico,
   ParametrosTempera,
   ResultadoBusca,
 } from "../api";
@@ -20,7 +21,8 @@ interface LocalSearchPageProps {
   onExecute: (
     method: Metodo,
     seed: number | null,
-    parameters?: ParametrosTempera,
+    temperaParameters?: ParametrosTempera,
+    geneticParameters?: ParametrosGenetico,
   ) => Promise<void>;
   onClearResult: () => void;
 }
@@ -39,6 +41,22 @@ const defaultAnnealing: AnnealingForm = {
   iteracoes_por_temperatura: "100",
 };
 
+interface GeneticForm {
+  tamanho_populacao: string;
+  quantidade_geracoes: string;
+  taxa_cruzamento: string;
+  taxa_mutacao: string;
+  taxa_elitismo: string;
+}
+
+const defaultGenetic: GeneticForm = {
+  tamanho_populacao: "20",
+  quantidade_geracoes: "8",
+  taxa_cruzamento: "0.8",
+  taxa_mutacao: "0.1",
+  taxa_elitismo: "0.1",
+};
+
 export function LocalSearchPage({
   config,
   scenario,
@@ -50,6 +68,7 @@ export function LocalSearchPage({
   const [method, setMethod] = useState<Metodo>("encosta");
   const [seed, setSeed] = useState("42");
   const [annealing, setAnnealing] = useState<AnnealingForm>(defaultAnnealing);
+  const [genetic, setGenetic] = useState<GeneticForm>(defaultGenetic);
 
   function changeMethod(newMethod: Metodo) {
     setMethod(newMethod);
@@ -58,6 +77,11 @@ export function LocalSearchPage({
 
   function changeAnnealingParameter(field: keyof AnnealingForm, value: string) {
     setAnnealing((current) => ({ ...current, [field]: value }));
+    onClearResult();
+  }
+
+  function changeGeneticParameter(field: keyof GeneticForm, value: string) {
+    setGenetic((current) => ({ ...current, [field]: value }));
     onClearResult();
   }
 
@@ -72,10 +96,27 @@ export function LocalSearchPage({
     };
   }
 
+  function getGeneticParameters(): ParametrosGenetico | undefined {
+    if (method !== "genetico") return undefined;
+
+    return {
+      tamanho_populacao: Number(genetic.tamanho_populacao),
+      quantidade_geracoes: Number(genetic.quantidade_geracoes),
+      taxa_cruzamento: Number(genetic.taxa_cruzamento),
+      taxa_mutacao: Number(genetic.taxa_mutacao),
+      taxa_elitismo: Number(genetic.taxa_elitismo),
+    };
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const selectedSeed = seed === "" ? null : Number(seed);
-    void onExecute(method, selectedSeed, getAnnealingParameters());
+    void onExecute(
+      method,
+      selectedSeed,
+      getAnnealingParameters(),
+      getGeneticParameters(),
+    );
   }
 
   return (
@@ -103,6 +144,7 @@ export function LocalSearchPage({
                     Subida de encosta com tentativas — indisponível
                   </option>
                   <option value="tempera">Têmpera simulada</option>
+                  <option value="genetico">Algoritmo genético</option>
                 </select>
               </label>
 
@@ -163,16 +205,84 @@ export function LocalSearchPage({
                 </>
               )}
 
+              {method === "genetico" && (
+                <>
+                  <NumberField
+                    label="Tamanho da população"
+                    value={genetic.tamanho_populacao}
+                    onChange={(value) =>
+                      changeGeneticParameter("tamanho_populacao", value)
+                    }
+                    min={4}
+                    max={200}
+                  />
+                  <NumberField
+                    label="Gerações"
+                    value={genetic.quantidade_geracoes}
+                    onChange={(value) =>
+                      changeGeneticParameter("quantidade_geracoes", value)
+                    }
+                    min={1}
+                    max={200}
+                  />
+                  <NumberField
+                    label="Taxa de cruzamento"
+                    value={genetic.taxa_cruzamento}
+                    onChange={(value) =>
+                      changeGeneticParameter("taxa_cruzamento", value)
+                    }
+                    min={0}
+                    max={1}
+                    step="any"
+                  />
+                  <NumberField
+                    label="Taxa de mutação"
+                    value={genetic.taxa_mutacao}
+                    onChange={(value) =>
+                      changeGeneticParameter("taxa_mutacao", value)
+                    }
+                    min={0}
+                    max={1}
+                    step="any"
+                  />
+                  <NumberField
+                    label="Taxa de elitismo"
+                    value={genetic.taxa_elitismo}
+                    onChange={(value) =>
+                      changeGeneticParameter("taxa_elitismo", value)
+                    }
+                    min={0.01}
+                    max={0.99}
+                    step="any"
+                  />
+                  <NumberField
+                    label="Semente (opcional)"
+                    value={seed}
+                    onChange={(value) => {
+                      setSeed(value);
+                      onClearResult();
+                    }}
+                    min={0}
+                    max={4294967295}
+                    optional
+                  />
+                </>
+              )}
+
               <div className="method-info">
                 <b>
                   {method === "tempera"
                     ? "Exploração probabilística"
-                    : "Busca gulosa"}
+                    : method === "genetico"
+                      ? "Busca evolutiva"
+                      : "Busca gulosa"}
                 </b>
                 <span>
                   {method === "tempera"
                     ? "Aceita soluções piores de forma controlada e retorna a melhor encontrada."
-                    : "Avança pela melhor solução da vizinhança."}
+                    : method === "genetico"
+                      ? "Evolui uma população de soluções por seleção, cruzamento, mutação e elitismo."
+                      : "Avança pela melhor solução da vizinhança."}
                 </span>
               </div>
             </div>

@@ -6,6 +6,7 @@ import type {
   Configuracao,
   Metodo,
   Modo,
+  ParametrosGenetico,
   ParametrosTempera,
   ResultadoBusca,
 } from "../api";
@@ -67,7 +68,8 @@ export function useRouterSystem() {
   async function runSearch(
     method: Metodo,
     seed: number | null,
-    parameters?: ParametrosTempera,
+    temperaParameters?: ParametrosTempera,
+    geneticParameters?: ParametrosGenetico,
   ) {
     if (!scenario || isLoading) return;
 
@@ -79,7 +81,8 @@ export function useRouterSystem() {
         method,
         scenario.solucao.posicoes,
         seed,
-        parameters,
+        temperaParameters,
+        geneticParameters,
       );
       setResult(searchResult);
       setNotice(

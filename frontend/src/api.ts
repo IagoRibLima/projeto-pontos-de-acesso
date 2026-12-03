@@ -1,6 +1,6 @@
 export type Posicao = [number, number];
 export type Modo = "fixa" | "aleatoria";
-export type Metodo = "encosta" | "tempera";
+export type Metodo = "encosta" | "tempera" | "genetico";
 
 export interface Configuracao {
   tamanho: number;
@@ -35,10 +35,19 @@ export interface ParametrosTempera {
   iteracoes_por_temperatura: number;
 }
 
+export interface ParametrosGenetico {
+  tamanho_populacao: number;
+  quantidade_geracoes: number;
+  taxa_cruzamento: number;
+  taxa_mutacao: number;
+  taxa_elitismo: number;
+}
+
 export interface ResultadoBusca {
   metodo: Metodo;
   semente: number | null;
   parametros_tempera: ParametrosTempera | null;
+  parametros_genetico: ParametrosGenetico | null;
   inicial: Solucao;
   resultado: Solucao;
   melhoria: number;
@@ -94,7 +103,8 @@ export const executarBusca = (
   metodo: Metodo,
   posicoes: Posicao[],
   semente: number | null,
-  parametros?: ParametrosTempera,
+  parametrosTempera?: ParametrosTempera,
+  parametrosGenetico?: ParametrosGenetico,
 ) =>
   requisicao<ResultadoBusca>(
     "/busca-local",
@@ -102,6 +112,7 @@ export const executarBusca = (
       metodo,
       posicoes_iniciais: posicoes,
       semente,
-      parametros_tempera: parametros,
+      parametros_tempera: parametrosTempera,
+      parametros_genetico: parametrosGenetico,
     }),
   );
